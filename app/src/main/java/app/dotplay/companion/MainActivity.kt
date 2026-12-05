@@ -51,11 +51,9 @@ class MainActivity : Activity() {
         super.onCreate(savedInstanceState)
         prefs = Prefs(this)
         ui = Ui(this)
+        // dark like the Dotplay identity: light status and navigation icons on the night background
         window.statusBarColor = Ui.BG_TOP
         window.navigationBarColor = Ui.BG_BOTTOM
-        @Suppress("DEPRECATION")
-        window.decorView.systemUiVisibility = android.view.View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or
-            android.view.View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
         root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         scroll = ScrollView(this).apply { background = ui.wallpaper(); addView(root); clipToPadding = false }
         setContentView(scroll)
@@ -71,7 +69,13 @@ class MainActivity : Activity() {
             applyPadding()
             insets
         }
-        scroll.addOnLayoutChangeListener { _, l, _, r, _, ol, _, or_, _ -> if (r - l != or_ - ol) scroll.post { applyPadding() } }
+        scroll.addOnLayoutChangeListener { _, l, _, r, _, ol, _, or_, _ ->
+            if (r - l != or_ - ol) scroll.post {
+                applyPadding()
+                // turned, or another screen: one column <-> two
+                if (screen == Screen.HOME && wide() != wasWide) show(Screen.HOME)
+            }
+        }
         applyPadding()
         show(if (prefs.setupDone && prefs.configured) Screen.HOME else if (prefs.configured) Screen.USAGE else Screen.WELCOME)
         SyncWorker.schedule(this)
@@ -80,11 +84,24 @@ class MainActivity : Activity() {
 
     private var bars = intArrayOf(0, 0, 0, 0)   // left, top, right, bottom system bars
 
-    /** Comfortable side margins, and a readable column on wide screens (the Thor's top screen in landscape). */
+    /** Width for content, without the system bars. */
+    private fun contentWidth(): Int {
+        val (left, _, right, _) = bars.toList()
+        return (if (scroll.width > 0) scroll.width else resources.displayMetrics.widthPixels) - left - right
+    }
+
+    /**
+     * Wide and short, like the Thor's top screen in landscape: the home screen goes in two columns side by side, so you
+     * see it all with little scrolling. Phones and smaller handhelds keep one column.
+     */
+    private fun wide() = contentWidth() >= ui.dp(720)
+    private var wasWide = false
+
+    /** Comfortable side margins, and a readable column on wide screens (two of them for home). */
     private fun applyPadding() {
         val (left, top, right, bottom) = bars.toList()
-        val width = (if (scroll.width > 0) scroll.width else resources.displayMetrics.widthPixels) - left - right
-        val side = maxOf(ui.dp(24), (width - ui.dp(680)) / 2)
+        val max = if (screen == Screen.HOME && wide()) 1280 else 680
+        val side = maxOf(ui.dp(24), (contentWidth() - ui.dp(max)) / 2)
         root.setPadding(left + side, top + ui.dp(20), right + side, bottom + ui.dp(40))
     }
 
@@ -118,8 +135,11 @@ class MainActivity : Activity() {
         screen = s
         refreshDashboard()
         root.removeAllViews()
-        root.addView(ui.logo(30))
-        ui.space(root, 18)
+        applyPadding()
+        val msg = ui.text("", 14f, Ui.DIM).apply { visibility = android.view.View.GONE }   // shown by say()
+        message = msg
+        // home has its own compact header; the setup screens keep the logo on its own line
+        if (s != Screen.HOME) { root.addView(ui.logo(30)); ui.space(root, 18) }
         when (s) {
             Screen.WELCOME -> welcome()
             Screen.LINK -> link()
@@ -129,8 +149,7 @@ class MainActivity : Activity() {
             Screen.DONE -> done()
             Screen.HOME -> home()
         }
-        message = ui.text("", 14f, Ui.DIM)
-        root.addView(message)
+        if (msg.parent == null) root.addView(msg)
     }
 
     private fun welcome() {
@@ -235,44 +254,107 @@ class MainActivity : Activity() {
         })
     }
 
+    /**
+     * One page that reads as a whole: a compact header, this week across the full width (your games as bubbles, the
+     * round buttons beside them), and under it the device and the games side by side at the same height. On a phone
+     * or a small handheld the same panels stack.
+     */
     private fun home() {
-        root.addView(ui.title("Companion"))
-        val s = ui.card(root)
-        s.addView(ui.check(prefs.configured, if (prefs.configured) "Linked to @${prefs.linkedUser ?: "your account"}" else "Not linked"))
-        s.addView(ui.check(UsageTracker.hasPermission(this), "Usage access"))
-        s.addView(ui.check(prefs.cocoonTree != null, "Cocoon folder"))
-        s.addView(ui.text("Last sync: ${prefs.lastSync}", 13f, Ui.DIM))
-        s.addView(ui.button("Sync now", accent = true) { syncNow() })
-        s.addView(ui.button("Background sync: ${SyncWorker.intervalLabel(prefs.syncEveryMinutes)}", ghost = true) { chooseInterval() })
-        s.addView(ui.button("Open my profile", ghost = true) {
+        wasWide = wide()
+
+        // header: the logo with "Companion" beside it, on one line
+        val header = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = android.view.Gravity.CENTER_VERTICAL }
+        header.addView(ui.logo(26))
+        header.addView(ui.text("Companion", 20f, Ui.DIM).apply { setPadding(ui.dp(12), ui.dp(4), 0, 0) })
+        root.addView(header, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = ui.dp(16) })
+
+        // this week: bubbles, and the round buttons beside them (under them on a phone)
+        val week = ui.card(root)
+        week.addView(ui.label("This week on this device"))
+        val body = LinearLayout(this).apply {
+            orientation = if (wasWide) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
+            gravity = android.view.Gravity.CENTER_VERTICAL
+        }
+        week.addView(body)
+        val bubbles = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, ui.dp(12), 0, ui.dp(4)) }
+        body.addView(android.widget.HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; addView(bubbles) },
+            if (wasWide) LinearLayout.LayoutParams(0, -2, 1f) else LinearLayout.LayoutParams(-1, -2))
+        bubbles.addView(ui.text("Looking…", 14f, Ui.DIM))
+        io.execute {
+            val items = runCatching { SyncWorker.collectAll(this, prefs) }.getOrDefault(emptyList())
+                .sortedByDescending { it.days.values.sum() }
+            val covers = prefs.covers
+            runOnUiThread {
+                bubbles.removeAllViews()
+                if (items.isEmpty()) bubbles.addView(ui.text("Nothing played yet this week. Start something in Cocoon!", 14f, Ui.DIM))
+                items.take(12).forEach { bubbles.addView(ui.gameTile(this, it, covers), LinearLayout.LayoutParams(-2, -2).apply { marginEnd = ui.dp(8) }) }
+            }
+        }
+        val actions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = android.view.Gravity.CENTER_HORIZONTAL or android.view.Gravity.TOP }
+        fun act(v: android.view.View) = actions.addView(v,
+            if (wasWide) LinearLayout.LayoutParams(ui.dp(104), -2) else LinearLayout.LayoutParams(0, -2, 1f))
+        // Sync now is the big mint bubble; its arrows turn while it syncs
+        lateinit var sync: LinearLayout
+        sync = ui.roundButton(this, "Sync now", Icons.SYNC, go = true, size = 78) { sync.spinIcon(); syncNow() }
+        act(sync)
+        act(ui.roundButton(this, SyncWorker.intervalShort(prefs.syncEveryMinutes), Icons.CLOCK) { chooseInterval() })
+        act(ui.roundButton(this, "My profile", Icons.PROFILE) {
             open(prefs.serverUrl.removeSuffix("/api") + (prefs.linkedUser?.let { "/u/$it" } ?: ""))
         })
+        if (wasWide) {
+            // a hairline between the games and the buttons
+            body.addView(android.view.View(this).apply { setBackgroundColor(Ui.LINE) },
+                LinearLayout.LayoutParams(ui.dp(1), ui.dp(120)).apply { marginStart = ui.dp(12); marginEnd = ui.dp(12) })
+            body.addView(actions)
+        } else {
+            body.addView(actions, LinearLayout.LayoutParams(-1, -2).apply { topMargin = ui.dp(14) })
+        }
+        message?.let { week.addView(it) }
 
-        val g = ui.card(root)
-        g.addView(ui.label("Games"))
-        g.addView(ui.button("Choose Android games (${prefs.trackedApps.size})", ghost = true) { chooseApps() })
-        g.addView(ui.label("Apps that are a game"))
-        mappingList = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        g.addView(mappingList)
-        refreshMappings()
-        g.addView(ui.button("Add an app as a game", ghost = true) { pickAppForMapping() })
+        // under it: this device and the games, side by side at the same height (stacked on a phone)
+        val row = LinearLayout(this).apply { orientation = if (wasWide) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL }
+        root.addView(row, LinearLayout.LayoutParams(-1, -2))
+        val device = panel(row, wasWide, first = true)
+        val games = panel(row, wasWide, first = false)
 
-        val k = ui.card(root)
-        k.addView(ui.label("Cocoon"))
-        k.addView(ui.button(if (prefs.cocoonTree != null) "Change Cocoon folder" else "Choose Cocoon folder", ghost = true) { pickCocoonFolder() })
-        k.addView(ui.button("Import a play-history file", ghost = true) {
+        device.addView(ui.label("This device"))
+        device.addView(ui.check(prefs.configured, if (prefs.configured) "Linked to @${prefs.linkedUser ?: "your account"}" else "Not linked"))
+        device.addView(ui.check(UsageTracker.hasPermission(this), "Usage access"))
+        device.addView(ui.check(prefs.cocoonTree != null, "Cocoon folder"))
+        device.addView(ui.text("Last sync: ${prefs.lastSync}", 13f, Ui.DIM))
+        device.addView(ui.button(if (prefs.cocoonTree != null) "Change Cocoon folder" else "Choose Cocoon folder", ghost = true) { pickCocoonFolder() })
+        device.addView(ui.button("Import a play-history file", ghost = true) {
             startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply { addCategory(Intent.CATEGORY_OPENABLE); type = "*/*" }, PICK_FILE)
         })
-
-        root.addView(ui.link("Run setup again") { prefs.setupDone = false; show(if (prefs.configured) Screen.USAGE else Screen.WELCOME) })
-        root.addView(ui.link("Unlink this device") {
-            AlertDialog.Builder(this, android.R.style.Theme_Material_Light_Dialog_Alert)
+        val links = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, ui.dp(6), 0, 0) }
+        links.addView(ui.link("Run setup again") { prefs.setupDone = false; show(if (prefs.configured) Screen.USAGE else Screen.WELCOME) },
+            LinearLayout.LayoutParams(0, -2, 1f))
+        links.addView(ui.link("Unlink this device") {
+            AlertDialog.Builder(this, R.style.Dotplay_Dialog)
                 .setTitle("Unlink this device?")
                 .setMessage("Playtime already sent stays on your profile. You can link again anytime.")
                 .setPositiveButton("Unlink") { _, _ -> prefs.unlink(); pair = null; show(Screen.WELCOME) }
                 .setNegativeButton("Cancel", null)
                 .show()
         })
+        device.addView(links)
+
+        games.addView(ui.label("Games"))
+        games.addView(ui.button("Choose Android games (${prefs.trackedApps.size})", ghost = true) { chooseApps() })
+        games.addView(ui.label("Apps that are a game").apply { setPadding(0, ui.dp(14), 0, ui.dp(2)) })
+        mappingList = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        games.addView(mappingList)
+        refreshMappings()
+        games.addView(ui.button("Add an app as a game", ghost = true) { pickAppForMapping() })
+    }
+
+    /** A panel in the row under this week: equal height side by side, or one under the other. */
+    private fun panel(row: LinearLayout, side: Boolean, first: Boolean): LinearLayout {
+        val c = ui.card(row)
+        c.layoutParams = if (side) LinearLayout.LayoutParams(0, -1, 1f).apply {
+            if (first) marginEnd = ui.dp(8) else marginStart = ui.dp(8)
+        } else LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = ui.dp(14) }
+        return c
     }
 
     // ---------- pairing ----------
@@ -313,7 +395,7 @@ class MainActivity : Activity() {
         val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(ui.dp(20), ui.dp(8), ui.dp(20), 0) }
         val url = ui.input(prefs.serverUrl, DEFAULT_SERVER)
         box.addView(url)
-        AlertDialog.Builder(this, android.R.style.Theme_Material_Light_Dialog_Alert)
+        AlertDialog.Builder(this, R.style.Dotplay_Dialog)
             .setTitle("Server")
             .setView(box)
             .setPositiveButton("Save") { _, _ -> prefs.serverUrl = url.text.toString(); pair = null }
@@ -342,7 +424,7 @@ class MainActivity : Activity() {
         if (!prefs.setupDone) { dashboard?.renderSetup(screen.ordinal); return }
         io.execute {
             val items = runCatching { SyncWorker.collectAll(this, prefs) }.getOrDefault(emptyList())
-            runOnUiThread { dashboard?.render(items, prefs.lastSync) }
+            runOnUiThread { dashboard?.render(items, prefs.lastSync, prefs.covers) }
         }
     }
 
@@ -378,7 +460,7 @@ class MainActivity : Activity() {
         io.execute {
             val apps = UsageTracker.launchableApps(this)
             runOnUiThread {
-                AlertDialog.Builder(this, android.R.style.Theme_Material_Light_Dialog_Alert)
+                AlertDialog.Builder(this, R.style.Dotplay_Dialog)
                     .setTitle("Which app is really a game?")
                     .setItems(apps.map { it.label }.toTypedArray()) { _, i -> editMapping(apps[i].pkg, apps[i].label, null) }
                     .setNegativeButton("Cancel", null)
@@ -404,7 +486,7 @@ class MainActivity : Activity() {
         box.addView(ui.label("System"))
         val platform = ui.input(guess?.third ?: "", "e.g. Switch 2, N64, PC")
         box.addView(platform)
-        val dlg = AlertDialog.Builder(this, android.R.style.Theme_Material_Light_Dialog_Alert)
+        val dlg = AlertDialog.Builder(this, R.style.Dotplay_Dialog)
             .setTitle(appLabel)
             .setView(box)
             .setPositiveButton("Save") { _, _ ->
@@ -427,7 +509,7 @@ class MainActivity : Activity() {
                 val selected = prefs.trackedApps.toMutableSet()
                 val labels = apps.map { (if (it.isGame) "🎮 " else "") + it.label }.toTypedArray()
                 val checked = apps.map { it.pkg in selected }.toBooleanArray()
-                AlertDialog.Builder(this, android.R.style.Theme_Material_Light_Dialog_Alert)
+                AlertDialog.Builder(this, R.style.Dotplay_Dialog)
                     .setTitle("Android games to track")
                     .setMultiChoiceItems(labels, checked) { _, i, on ->
                         if (on) selected += apps[i].pkg else selected -= apps[i].pkg
@@ -443,7 +525,7 @@ class MainActivity : Activity() {
 
     private fun chooseInterval() {
         val opts = SyncWorker.INTERVALS
-        AlertDialog.Builder(this, android.R.style.Theme_Material_Light_Dialog_Alert)
+        AlertDialog.Builder(this, R.style.Dotplay_Dialog)
             .setTitle("Background sync")
             .setSingleChoiceItems(opts.map { it.second }.toTypedArray(), opts.indexOfFirst { it.first == prefs.syncEveryMinutes }) { d, i ->
                 prefs.syncEveryMinutes = opts[i].first
@@ -520,7 +602,7 @@ class MainActivity : Activity() {
                     return@runOnUiThread
                 }
                 val preview = r.items.take(30).joinToString("\n") { "· ${it.title} [${it.platform}] ${(it.totalMinutes ?: 0) / 60}h" }
-                AlertDialog.Builder(this, android.R.style.Theme_Material_Light_Dialog_Alert)
+                AlertDialog.Builder(this, R.style.Dotplay_Dialog)
                     .setTitle("Found ${r.items.size} games")
                     .setMessage(preview + if (r.items.size > 30) "\n…" else "")
                     .setPositiveButton("Upload") { _, _ -> uploadCocoon() }
@@ -544,6 +626,8 @@ class MainActivity : Activity() {
 
     private fun say(s: String) {
         message?.text = s
-        if (s.isNotBlank()) scroll.post { scroll.smoothScrollTo(0, root.bottom) }
+        message?.visibility = if (s.isBlank()) android.view.View.GONE else android.view.View.VISIBLE
+        // on home the message sits in the week panel at the top; on the setup screens it's at the bottom
+        if (s.isNotBlank()) scroll.post { scroll.smoothScrollTo(0, if (screen == Screen.HOME) 0 else root.bottom) }
     }
 }

@@ -65,4 +65,4 @@ gradle assembleDebug      # JDK 17, Android SDK 35
 Release builds are signed in GitHub Actions when a `v*` tag is pushed (secrets `KEYSTORE_BASE64`,
 `KEYSTORE_PASSWORD`, `KEY_ALIAS`, `KEY_PASSWORD`).
 
-Fonts: [Poppins](https://fonts.google.com/specimen/Poppins), SIL Open Font License (see `FONT_LICENSE_OFL.txt`).
+Fonts: [Space Grotesk](https://fonts.google.com/specimen/Space+Grotesk), [Inter](https://fonts.google.com/specimen/Inter) and [Doto](https://fonts.google.com/specimen/Doto), SIL Open Font License (see `FONT_LICENSE_OFL.txt`).

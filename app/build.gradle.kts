@@ -32,6 +32,11 @@ android {
     }
 
     buildTypes {
+        // a debug build installs next to the real companion (and its link) instead of over it
+        debug {
+            applicationIdSuffix = ".debug"
+            versionNameSuffix = "-debug"
+        }
         release {
             isMinifyEnabled = false
             val rel = signingConfigs.getByName("release")

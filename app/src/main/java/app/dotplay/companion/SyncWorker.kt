@@ -58,7 +58,10 @@ class SyncWorker(ctx: Context, params: WorkerParameters) : Worker(ctx, params) {
                 else -> Api.sync(prefs, deviceName(), items).also { prefs.lastSentHash = hash }
             }
             prefs.lastSync = DateFormat.getDateTimeInstance().format(Date())
-            return msg + items.joinToString("") { "\n· ${it.title} [${it.platform}]: ${it.days.values.sum()} min" }
+            return msg + items.joinToString("") { item ->
+                "\n· ${item.title} [${item.platform}]: ${item.days.values.sum()} min" +
+                    item.capped.joinToString("") { "\n    ⚠ $it. Too much? Correct the day in Dotplay." }
+            }
         }
 
         private val online = Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()
@@ -77,6 +80,10 @@ class SyncWorker(ctx: Context, params: WorkerParameters) : Worker(ctx, params) {
         }
 
         val INTERVALS = listOf(60 to "Every hour", 180 to "Every 3 hours (recommended)", 720 to "Twice a day", 0 to "Only when I open the app")
+        /** Fits under a round button: "Every 3h", "When opened" */
+        fun intervalShort(minutes: Int) = when (minutes) {
+            0 -> "When opened"; 60 -> "Every hour"; 180 -> "Every 3h"; 720 -> "Twice a day"; else -> "Every ${minutes}m"
+        }
         fun intervalLabel(minutes: Int) = INTERVALS.firstOrNull { it.first == minutes }?.second?.substringBefore(" (") ?: "Every $minutes min"
 
         /** One sync as soon as there is network, e.g. when the companion opens. */

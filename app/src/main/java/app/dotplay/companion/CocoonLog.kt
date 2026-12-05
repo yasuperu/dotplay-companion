@@ -67,6 +67,7 @@ object CocoonLog {
         val byPkg = launches.groupBy { it.pkg }
         val perGame = HashMap<Pair<String, String>, HashMap<String, Long>>()
         val last = HashMap<Pair<String, String>, Long>()
+        val capped = HashMap<Pair<String, String>, MutableList<UsageTracker.Span>>()
         for ((pkg, list) in spans) {
             val ls = byPkg[pkg] ?: continue
             for (whole in list) {
@@ -74,12 +75,14 @@ object CocoonLog {
                 val cuts = ls.map { it.at }.filter { it > whole.start + 60_000 && it < whole.end }
                 val bounds = listOf(whole.start) + cuts + whole.end
                 for (i in 0 until bounds.size - 1) {
-                    val s = UsageTracker.Span(bounds[i], bounds[i + 1])
+                    // a stretch cut at MAX_STRETCH_MS keeps its real on-screen time for the last piece only
+                    val s = UsageTracker.Span(bounds[i], bounds[i + 1], if (i == bounds.size - 2) whole.onScreen else null)
                     // allow a minute of clock slack: the log line is written just before the emulator resumes
                     val l = ls.lastOrNull { it.at <= s.start + 60_000 } ?: continue
                     if (s.start - l.at > MAX_SESSION_MS) continue
                     val key = l.title to l.system
                     UsageTracker.addSpan(perGame.getOrPut(key) { HashMap() }, s.start, s.end)
+                    if (s.onScreen != null) capped.getOrPut(key) { mutableListOf() } += whole
                     last[key] = maxOf(last[key] ?: 0L, s.end)
                 }
             }
@@ -95,6 +98,7 @@ object CocoonLog {
                 source = "cocoon",
                 days = minutes,
                 lastPlayed = last[key],
+                capped = UsageTracker.cappedNotes(capped[key].orEmpty()),
             )
         }
     }

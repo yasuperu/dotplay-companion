@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Dark like the Dotplay identity: night background, mint for what you can do (switches, dialog buttons, cursor). -->
+<resources>
+    <style name="Dotplay" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:colorAccent">#7CCB7F</item>
+        <item name="android:colorPrimary">#131218</item>
+        <item name="android:colorPrimaryDark">#17201A</item>
+        <item name="android:colorBackground">#131218</item>
+        <item name="android:windowBackground">@android:color/black</item>
+        <item name="android:textColorPrimary">#F2F1F5</item>
+        <item name="android:textColorSecondary">#9A97A6</item>
+    </style>
+
+    <style name="Dotplay.Dialog" parent="@android:style/Theme.Material.Dialog.Alert">
+        <item name="android:colorAccent">#7CCB7F</item>
+        <item name="android:colorBackground">#1D1B24</item>
+        <item name="android:textColorPrimary">#F2F1F5</item>
+        <item name="android:textColorSecondary">#9A97A6</item>
+    </style>
+</resources>

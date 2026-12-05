@@ -35,6 +35,14 @@ class Prefs(ctx: Context) {
         get() = p.getStringSet("apps", emptySet()) ?: emptySet()
         set(v) = p.edit().putStringSet("apps", v).apply()
 
+    /** Game title (as sent) -> cover URL, from the server's answer to a sync; shown in the bubbles. */
+    var covers: Map<String, String>
+        get() = runCatching {
+            val o = JSONObject(p.getString("covers", "{}") ?: "{}")
+            o.keys().asSequence().associateWith { o.getString(it) }
+        }.getOrDefault(emptyMap())
+        set(v) = p.edit().putString("covers", JSONObject(v).toString()).apply()
+
     var lastSync: String
         get() = p.getString("lastSync", "never") ?: "never"
         set(v) = p.edit().putString("lastSync", v).putLong("lastSyncAt", System.currentTimeMillis()).apply()
@@ -83,6 +91,8 @@ data class PlayItem(
     val days: Map<String, Int> = emptyMap(),   // yyyy-MM-dd -> minutes
     val totalMinutes: Int? = null,
     val lastPlayed: Long? = null,   // epoch millis
+    /** stretches cut at [UsageTracker.MAX_STRETCH_MS] (shown in the companion, not sent): "4 Dec: 10h 45m on screen" */
+    val capped: List<String> = emptyList(),
 ) {
     fun toJson(): JSONObject = JSONObject().apply {
         put("title", title)
@@ -168,6 +178,10 @@ object Api {
             val msg = runCatching { JSONObject(text).getString("error") }.getOrDefault("HTTP $code")
             throw RuntimeException(msg)
         }
+        // covers for the bubbles (older servers don't send them)
+        runCatching { JSONObject(text).optJSONObject("covers") }.getOrNull()?.let { o ->
+            prefs.covers = prefs.covers + o.keys().asSequence().associateWith { o.getString(it) }
+        }
         return "Synced ${items.size} games"
     }
 }
@@ -205,7 +219,25 @@ object UsageTracker {
         pm.getApplicationLabel(pm.getApplicationInfo(pkg, PackageManager.GET_META_DATA)).toString()
     } catch (e: Exception) { pkg }
 
-    data class Span(val start: Long, val end: Long)
+    /** [onScreen]: how long it really was on screen when the span was cut at [MAX_STRETCH_MS], else null */
+    data class Span(val start: Long, val end: Long, val onScreen: Long? = null)
+
+    /**
+     * Longest stretch counted in one go. Emulators keep the screen on, so a game left running looks like hours of
+     * play with no screen-off in between (4 Dec: 10h 45m of Super Mario RPG that was 54 minutes). Longer stretches
+     * count up to this and are listed, so you can correct the day in Dotplay.
+     */
+    const val MAX_STRETCH_MS = 3L * 3600_000
+
+    /** "4 Dec: 10h 45m on screen without a break, counted 3h" for the cut spans */
+    fun cappedNotes(spans: List<Span>): List<String> = spans.mapNotNull { s ->
+        s.onScreen?.let { "${SimpleDateFormat("d MMM", Locale.ENGLISH).format(Date(s.start))}: ${hm(it)} on screen without a break, counted ${hm(s.end - s.start)}" }
+    }
+
+    private fun hm(ms: Long): String {
+        val m = ms / 60000
+        return if (m >= 60) "${m / 60}h ${m % 60}m" else "${m}m"
+    }
 
     /**
      * Foreground spans of the given packages over the last [days] days.
@@ -231,7 +263,8 @@ object UsageTracker {
         fun close(pkg: String, at: Long) {
             resumed.remove(pkg)
             val s = openSince.remove(pkg) ?: return
-            if (at > s) out.getOrPut(pkg) { mutableListOf() } += Span(s, at)
+            if (at > s) out.getOrPut(pkg) { mutableListOf() } +=
+                if (at - s > MAX_STRETCH_MS) Span(s, s + MAX_STRETCH_MS, onScreen = at - s) else Span(s, at)
         }
 
         while (events.hasNextEvent()) {
@@ -275,8 +308,8 @@ object UsageTracker {
             val minutes = byDay.mapValues { (it.value / 60000).toInt() }.filterValues { it > 0 }
             if (minutes.isEmpty()) null
             else mappings[pkg]?.let { m ->
-                PlayItem(m.title, m.platformType, m.platform, mappedSource, minutes, lastPlayed = list.maxOf { it.end })
-            } ?: PlayItem(label(ctx, pkg), "mobile", "Android", "android", minutes, lastPlayed = list.maxOf { it.end })
+                PlayItem(m.title, m.platformType, m.platform, mappedSource, minutes, lastPlayed = list.maxOf { it.end }, capped = cappedNotes(list))
+            } ?: PlayItem(label(ctx, pkg), "mobile", "Android", "android", minutes, lastPlayed = list.maxOf { it.end }, capped = cappedNotes(list))
         }
 
     /** Split a session across midnight boundaries. */

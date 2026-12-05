@@ -3,8 +3,11 @@ package app.dotplay.companion
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.ColorFilter
 import android.graphics.Paint
+import android.graphics.PixelFormat
 import android.graphics.Typeface
+import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.LayerDrawable
 import android.text.InputType
@@ -17,37 +20,42 @@ import android.widget.LinearLayout
 import android.widget.TextView
 
 /**
- * View kit matching the Dotplay website: pastel wallpaper, solid white cards, Poppins, moss-green pill buttons
- * and the dot-matrix play logo.
+ * View kit after the Dotplay identity ("one dot is one session · Y2K gamer, calm"): a dark night with a soft glow of
+ * green, lilac and peach and a faint dot grid behind calm, solid panels; Space Grotesk for titles, Inter for everything
+ * you read, Doto dot-matrix digits for big numbers, mint green for what you can do.
  */
 class Ui(private val ctx: Context) {
     companion object {
-        val ACCENT = Color.parseColor("#3D8548")
-        val ACCENT_SOFT = Color.parseColor("#243D8548")
-        val TEXT = Color.parseColor("#17171C")
-        val DIM = Color.parseColor("#4F4F5B")
-        val FAINT = Color.parseColor("#2917171C")
-        val LINE = Color.parseColor("#2417171C")
-        val CARD = Color.parseColor("#E6FFFFFF")
-        val CARD_BORDER = Color.parseColor("#1417171C")
-        val DANGER = Color.parseColor("#D9434A")
-        val BG_TOP = Color.parseColor("#EEF3E6")
-        val BG_MID = Color.parseColor("#ECE8F4")
-        val BG_BOTTOM = Color.parseColor("#F4ECE6")
-        val GREEN_BLOB = Color.parseColor("#80A6DB8C")
-        val LILAC_BLOB = Color.parseColor("#66BBA8F2")
-        val PEACH_BLOB = Color.parseColor("#55F6B98E")
+        val ACCENT = Color.parseColor("#7CCB7F")
+        val ON_ACCENT = Color.parseColor("#0F2A12")
+        val ACCENT_SOFT = Color.parseColor("#297CCB7F")
+        val TEXT = Color.parseColor("#F2F1F5")
+        val DIM = Color.parseColor("#9A97A6")
+        val FAINT = Color.parseColor("#2E2C38")          // an empty dot
+        val LINE = Color.parseColor("#14FFFFFF")         // separators, 8 % white
+        val CARD = Color.parseColor("#E61B1924")         // panel: rgba(27,25,36,.9)
+        val CARD_BORDER = Color.parseColor("#12FFFFFF")  // 7 % white
+        val BUTTON = Color.parseColor("#24222E")         // round/pill button, input field
+        val DANGER = Color.parseColor("#E5646A")
+        val BG = Color.parseColor("#131218")
+        val BG_TOP = Color.parseColor("#17201A")
+        val BG_MID = Color.parseColor("#1A1626")
+        val BG_BOTTOM = Color.parseColor("#221A1C")
+        val GREEN_BLOB = Color.parseColor("#8C4E8A4A")
+        val LILAC_BLOB = Color.parseColor("#8C5E4C9E")
+        val PEACH_BLOB = Color.parseColor("#8C8A5236")
+        val GRID_DOT = Color.parseColor("#12FFFFFF")
     }
 
-    private val regular: Typeface = ctx.resources.getFont(R.font.poppins_regular)
-    private val medium: Typeface = ctx.resources.getFont(R.font.poppins_medium)
-    private val semibold: Typeface = ctx.resources.getFont(R.font.poppins_semibold)
-    private val bold: Typeface = ctx.resources.getFont(R.font.poppins_bold)
+    private val regular: Typeface = ctx.resources.getFont(R.font.inter_regular)
+    private val semibold: Typeface = ctx.resources.getFont(R.font.inter_semibold)
+    private val heading: Typeface = ctx.resources.getFont(R.font.spacegrotesk_bold)
+    private val dots: Typeface = ctx.resources.getFont(R.font.doto_black)
 
     fun dp(v: Int) = (v * ctx.resources.displayMetrics.density).toInt()
     private fun dpf(v: Float) = v * ctx.resources.displayMetrics.density
 
-    /** Soft gradient with three colour fields, like the website background. */
+    /** The night background: a soft glow of green, lilac and peach with a faint dot grid on top. */
     fun wallpaper(): LayerDrawable {
         val base = GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(BG_TOP, BG_MID, BG_BOTTOM))
         fun blob(color: Int, cx: Float, cy: Float, r: Int) = GradientDrawable().apply {
@@ -56,7 +64,27 @@ class Ui(private val ctx: Context) {
             setGradientCenter(cx, cy)
             gradientRadius = dp(r).toFloat()
         }
-        return LayerDrawable(arrayOf(base, blob(GREEN_BLOB, 0.9f, 0.05f, 340), blob(LILAC_BLOB, 0.05f, 0.4f, 320), blob(PEACH_BLOB, 0.7f, 0.95f, 280)))
+        return LayerDrawable(arrayOf(base,
+            blob(GREEN_BLOB, 0.85f, 0.08f, 300), blob(LILAC_BLOB, 0.08f, 0.34f, 300), blob(PEACH_BLOB, 0.62f, 0.46f, 220),
+            blob(GREEN_BLOB, 0.3f, 0.98f, 320), blob(LILAC_BLOB, 0.96f, 0.82f, 260), DotGrid(dpf(18f), dpf(1.2f))))
+    }
+
+    /** Faint dots every 18dp, like the identity's background grid. */
+    private class DotGrid(private val pitch: Float, private val r: Float) : Drawable() {
+        private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = GRID_DOT }
+        override fun draw(c: Canvas) {
+            val b = bounds
+            var y = b.top + pitch / 2
+            while (y < b.bottom) {
+                var x = b.left + pitch / 2
+                while (x < b.right) { c.drawCircle(x, y, r, paint); x += pitch }
+                y += pitch
+            }
+        }
+        override fun setAlpha(alpha: Int) { paint.alpha = alpha }
+        override fun setColorFilter(cf: ColorFilter?) { paint.colorFilter = cf }
+        @Deprecated("Deprecated in Java")
+        override fun getOpacity() = PixelFormat.TRANSLUCENT
     }
 
     fun space(parent: LinearLayout, h: Int) = parent.addView(View(ctx), LinearLayout.LayoutParams(1, dp(h)))
@@ -66,23 +94,24 @@ class Ui(private val ctx: Context) {
         setTextSize(TypedValue.COMPLEX_UNIT_SP, size)
         setTextColor(color)
         typeface = if (bold) semibold else regular
-        setLineSpacing(0f, 1.25f)
+        setLineSpacing(0f, 1.3f)
         setPadding(0, dp(2), 0, dp(2))
     }
 
-    fun title(s: String, size: Float = 30f) = text(s, size, TEXT).apply { typeface = semibold; letterSpacing = -0.01f }
+    fun title(s: String, size: Float = 30f) = text(s, size, TEXT).apply { typeface = heading; letterSpacing = -0.01f; setLineSpacing(0f, 1.1f) }
 
-    fun label(s: String, color: Int = DIM) = text(s.uppercase(), 12f, color).apply { typeface = semibold; letterSpacing = 0.05f }
+    /** Small uppercase label above a panel ("CONNECTED") */
+    fun label(s: String, color: Int = DIM) = text(s.uppercase(), 13f, color).apply { typeface = semibold; letterSpacing = 0.09f }
 
     /** Big code like K7Q-4ZP, easy to read from across the room. */
-    fun code(s: String) = text(s, 44f, TEXT).apply { typeface = bold; letterSpacing = 0.12f; gravity = Gravity.CENTER }
+    fun code(s: String) = text(s, 44f, TEXT).apply { typeface = heading; letterSpacing = 0.12f; gravity = Gravity.CENTER }
 
     fun card(parent: LinearLayout): LinearLayout {
         val c = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(20), dp(18), dp(20), dp(18))
-            background = GradientDrawable().apply { setColor(CARD); cornerRadius = dpf(26f); setStroke(dp(1), CARD_BORDER) }
-            elevation = dpf(3f)
+            setPadding(dp(18), dp(18), dp(18), dp(18))
+            // calm and flat: a solid panel with a hairline, no shadow
+            background = GradientDrawable().apply { setColor(CARD); cornerRadius = dpf(24f); setStroke(dp(1), CARD_BORDER) }
         }
         parent.addView(c, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(14) })
         return c
@@ -90,27 +119,28 @@ class Ui(private val ctx: Context) {
 
     fun input(value: String, hint: String, password: Boolean = false) = EditText(ctx).apply {
         setText(value); this.hint = hint; setTextColor(TEXT); setHintTextColor(DIM)
+        highlightColor = ACCENT_SOFT
         setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
         typeface = regular
         inputType = if (password) InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD else InputType.TYPE_TEXT_VARIATION_URI
         isSingleLine = true
-        background = GradientDrawable().apply { setColor(Color.WHITE); cornerRadius = dpf(16f); setStroke(dp(2), LINE) }
+        background = GradientDrawable().apply { setColor(BUTTON); cornerRadius = dpf(16f); setStroke(dp(1), CARD_BORDER) }
         setPadding(dp(16), dp(14), dp(16), dp(14))
         layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(6); bottomMargin = dp(8) }
     }
 
-    /** Pill button: accent (green), primary (dark) or ghost (white with a border). At least 52dp tall. */
+    /** Pill button: accent (mint, dark text), primary (dark panel) or ghost (outline). At least 52dp tall. */
     fun button(s: String, accent: Boolean = false, ghost: Boolean = false, danger: Boolean = false, onClick: () -> Unit) = Button(ctx).apply {
         text = s; isAllCaps = false
         setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
         typeface = semibold
-        setTextColor(if (ghost) (if (danger) DANGER else TEXT) else Color.WHITE)
+        setTextColor(when { ghost -> if (danger) DANGER else TEXT; accent -> ON_ACCENT; danger -> Color.WHITE; else -> TEXT })
         background = GradientDrawable().apply {
             cornerRadius = dpf(999f)
-            setColor(when { ghost -> Color.WHITE; accent -> ACCENT; danger -> DANGER; else -> TEXT })
-            if (ghost) setStroke(dp(2), LINE)
+            setColor(when { ghost -> Color.TRANSPARENT; accent -> ACCENT; danger -> DANGER; else -> BUTTON })
+            if (ghost) setStroke(dp(1), if (danger) DANGER else Color.parseColor("#33FFFFFF"))
         }
-        elevation = if (ghost) 0f else dpf(2f)
+        elevation = 0f
         stateListAnimator = null
         gravity = Gravity.CENTER
         minHeight = dp(52)
@@ -153,14 +183,17 @@ class Ui(private val ctx: Context) {
         }
     }
 
-    fun number(s: String, size: Float, color: Int = TEXT) = text(s, size, color).apply { typeface = bold }
+    /** Big numbers in dot-matrix digits: the dots of Dotplay, and a nod to old handheld screens. */
+    fun number(s: String, size: Float, color: Int = TEXT) = text(s, size, color).apply {
+        typeface = dots; fontFeatureSettings = "tnum"; setLineSpacing(0f, 1f); includeFontPadding = false
+    }
 
     /** The Dotplay mark: a play triangle of dots with a green tip, plus the word "Dotplay". */
     fun logo(size: Int = 30): LinearLayout = LinearLayout(ctx).apply {
         orientation = LinearLayout.HORIZONTAL
         gravity = Gravity.CENTER_VERTICAL
         addView(LogoMark(ctx), LinearLayout.LayoutParams(dp(size * 2 / 3), dp(size)))
-        addView(text("Dotplay", size * 0.7f, TEXT).apply { typeface = bold; setPadding(dp(10), 0, 0, 0) })
+        addView(text("dotplay", size * 0.8f, TEXT).apply { typeface = heading; letterSpacing = -0.01f; setPadding(dp(10), 0, 0, 0) })
     }
 
     private class LogoMark(ctx: Context) : View(ctx) {
