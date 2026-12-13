@@ -206,6 +206,11 @@ class NintendoReader : AccessibilityService() {
             return on.split(':').any { it.equals(me, ignoreCase = true) }
         }
 
+        /** The reader is in this build (debug builds only for now, see src/debug/AndroidManifest.xml) */
+        fun available(ctx: Context) = runCatching {
+            ctx.packageManager.getServiceInfo(ComponentName(ctx, NintendoReader::class.java), 0)
+        }.isSuccess
+
         fun installed(ctx: Context) = runCatching { ctx.packageManager.getPackageInfo(NINTENDO_PKG, 0) }.isSuccess
     }
 }

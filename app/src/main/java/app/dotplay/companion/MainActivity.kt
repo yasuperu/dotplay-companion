@@ -352,7 +352,7 @@ class MainActivity : Activity() {
         games.addView(mappingList)
         refreshMappings()
         games.addView(ui.button("Add an app as a game", ghost = true) { pickAppForMapping() })
-        if (NintendoReader.installed(this) || NintendoReader.switchedOn(this)) nintendo(games)
+        if (NintendoReader.available(this) && (NintendoReader.installed(this) || NintendoReader.switchedOn(this))) nintendo(games)
     }
 
     /** Switch playtime from the Nintendo Store app: turn the reader on, update in one tap, and see what was read. */
@@ -721,7 +721,7 @@ class MainActivity : Activity() {
             androidx.work.WorkManager.getInstance(this).enqueue(androidx.work.OneTimeWorkRequestBuilder<NintendoReminder>().build())
             return
         }
-        if (intent?.action == ACTION_UPDATE_SWITCH) {
+        if (intent?.action == ACTION_UPDATE_SWITCH && NintendoReader.available(this)) {
             intent.action = null
             // testing from adb, debug builds only: start from nothing read
             if (intent.getBooleanExtra("reset", false) && applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0) {

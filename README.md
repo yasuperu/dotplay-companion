@@ -41,11 +41,12 @@ On dual-screen handhelds (AYN Thor) the second screen shows your week while the 
 - **Cocoon games:** Cocoon writes every game start to `Cocoon/launch_debug.log` (title, system folder, emulator).
   The time that emulator is in the foreground (Android usage stats) is credited to the game Cocoon last started in it.
 - **Android games and "apps as games":** foreground time of the apps you choose.
-- **Nintendo Switch (optional):** turn on *Switch reading* (an accessibility service limited to the Nintendo Store
+- **Nintendo Switch (coming soon, debug builds only):** Play Protect blocks installing an app from outside the
+  Play Store that has an accessibility service, so release builds leave this out for now. In a debug build: turn on *Switch reading* (an accessibility service limited to the Nintendo Store
   app). While you look at *Play activity → Past week* it reads each game's minutes per day; on a game's own screen
   under *All* it reads the lifetime total ("80 hours or more"), first and last played and days played, which Dotplay
-  spreads over those days as an estimate. Demos are skipped unless you choose *Demos: counted*. It only reads text in the Nintendo Store app: it never taps, types or looks
-  at any other app. On Android 13+ a sideloaded app needs *App info → ⋮ → Allow restricted settings* first.
+  spreads over those days as an estimate. Demos are skipped unless you choose *Demos: counted*. It only works in the Nintendo Store app, taps through Play activity only after you tap Update, and never types
+  or looks at any other app. On Android 13+ a sideloaded app needs *App info → ⋮ → Allow restricted settings* first.
 - **History:** Android keeps detailed usage for about a week, so tracking starts when you install the app.
   Older Cocoon history can be imported from a play-history file (*Home → Import a play-history file*).
 - Sending is idempotent (minutes per day), so syncing more often never counts time twice.

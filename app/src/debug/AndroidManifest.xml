@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Switch reading, debug builds only for now: Play Protect blocks installing an app from outside the Play Store
+     that has an accessibility service (enhanced fraud protection), so release builds leave the reader out. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- The weekly "update your Switch playtime" reminder (only if you turn it on) -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+
+    <application>
+        <!-- Reads Switch playtime from the Nintendo Store app's Past week screen; only that app (res/xml/nintendo_reader.xml) -->
+        <service
+            android:name=".NintendoReader"
+            android:exported="false"
+            android:label="Dotplay: Switch playtime"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.accessibilityservice"
+                android:resource="@xml/nintendo_reader" />
+        </service>
+    </application>
+</manifest>
