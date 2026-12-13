@@ -6,6 +6,9 @@ Dotplay Companion sends your playtime from an Android device to your [Dotplay](h
 games you start in the **Cocoon** launcher, emulators, Android games, and apps that are really one game
 (a Switch 2 emulator, a PC recomp like Ship of Harkinian). Made for the **AYN Thor**, works on any Android 8+ device.
 
+**Website:** [dotplayapp.com](https://dotplayapp.com) · [About the companion](https://dotplayapp.com/companion) ·
+[Playtime tracking on the AYN Thor](https://dotplayapp.com/ayn-thor) · [About Dotplay](https://dotplayapp.com/about)
+
 ## Install (Obtainium)
 
 1. Install [Obtainium](https://github.com/ImranR98/Obtainium) on your device.
