@@ -1,6 +1,7 @@
 package app.dotplay.companion
 
 import android.content.Context
+import android.content.pm.ApplicationInfo
 import android.os.Build
 import androidx.work.Constraints
 import androidx.work.ExistingPeriodicWorkPolicy
@@ -35,14 +36,20 @@ class SyncWorker(ctx: Context, params: WorkerParameters) : Worker(ctx, params) {
     }
 
     companion object {
-        /** Cocoon games (emulator time credited to the launched game) + tracked Android games. */
+        /** Cocoon games (emulator time credited to the launched game) + tracked Android games + Switch games from the Nintendo app. */
         fun collectAll(ctx: Context, prefs: Prefs): List<PlayItem> {
             val mappings = GameMappings.active(ctx)
             val cocoon = runCatching { CocoonLog.collect(ctx, prefs, skipPackages = mappings.keys) }.getOrDefault(emptyList())
             // On a Cocoon device, mapped apps use the "cocoon" source so they merge with imported Cocoon history
             val source = if (prefs.cocoonTree != null) "cocoon" else "android"
             val android = UsageTracker.collect(ctx, prefs.trackedApps, mappings = mappings, mappedSource = source)
-            return cocoon + android
+            // Switch playtime read from the Nintendo Store app
+            val nintendo = runCatching { NintendoWeek.items(ctx) }.getOrDefault(emptyList())
+            // debug builds only: what a sync would send, to test it against a local server
+            if (ctx.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0) {
+                runCatching { java.io.File(ctx.cacheDir, "last-sync.json").writeText(org.json.JSONArray((cocoon + android + nintendo).map { it.toJson() }).toString()) }
+            }
+            return cocoon + android + nintendo
         }
 
         /**
@@ -95,3 +102,44 @@ class SyncWorker(ctx: Context, params: WorkerParameters) : Worker(ctx, params) {
 }
 
 fun deviceName(): String = "${Build.MANUFACTURER} ${Build.MODEL}".trim()
+
+/**
+ * Once a week: "Update your Switch playtime". Skipped when Past week was read in the last 6 days anyway.
+ * Tapping it opens the companion, which starts the update (only the past week).
+ */
+class NintendoReminder(ctx: Context, params: WorkerParameters) : Worker(ctx, params) {
+    override fun doWork(): Result {
+        val ctx = applicationContext
+        if (!NintendoReader.switchedOn(ctx) || System.currentTimeMillis() - NintendoWeek.lastRead(ctx) < 6 * 86400_000L) return Result.success()
+        val nm = ctx.getSystemService(android.app.NotificationManager::class.java)
+        nm.createNotificationChannel(
+            android.app.NotificationChannel(CHANNEL, "Switch playtime reminder", android.app.NotificationManager.IMPORTANCE_DEFAULT))
+        val open = android.app.PendingIntent.getActivity(ctx, 7,
+            android.content.Intent(ctx, MainActivity::class.java).setAction(MainActivity.ACTION_UPDATE_SWITCH)
+                .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK or android.content.Intent.FLAG_ACTIVITY_CLEAR_TOP),
+            android.app.PendingIntent.FLAG_IMMUTABLE or android.app.PendingIntent.FLAG_UPDATE_CURRENT)
+        val n = android.app.Notification.Builder(ctx, CHANNEL)
+            .setSmallIcon(android.R.drawable.ic_popup_sync)
+            .setContentTitle("Update your Switch playtime")
+            .setContentText("Tap and Dotplay reads your past week in the Nintendo app. Nintendo only keeps 7 days.")
+            .setContentIntent(open)
+            .setAutoCancel(true)
+            .build()
+        runCatching { nm.notify(7, n) }
+        return Result.success()
+    }
+
+    companion object {
+        const val CHANNEL = "switch-reminder"
+
+        fun set(ctx: Context, on: Boolean) {
+            ctx.getSharedPreferences("nintendo", Context.MODE_PRIVATE).edit().putBoolean("remind", on).apply()
+            val wm = WorkManager.getInstance(ctx)
+            if (!on) { wm.cancelUniqueWork("switch-reminder"); return }
+            val req = PeriodicWorkRequestBuilder<NintendoReminder>(1, TimeUnit.DAYS).build()   // checks daily, reminds after 6 days
+            wm.enqueueUniquePeriodicWork("switch-reminder", ExistingPeriodicWorkPolicy.UPDATE, req)
+        }
+
+        fun on(ctx: Context) = ctx.getSharedPreferences("nintendo", Context.MODE_PRIVATE).getBoolean("remind", false)
+    }
+}

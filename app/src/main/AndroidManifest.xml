@@ -3,6 +3,8 @@
     xmlns:tools="http://schemas.android.com/tools">
 
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- The weekly "update your Switch playtime" reminder (only if you turn it on) -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- Read how long each app was in the foreground (user grants this in Settings) -->
     <uses-permission android:name="android.permission.PACKAGE_USAGE_STATS"
         tools:ignore="ProtectedPermissions" />
@@ -31,5 +33,18 @@
                 <data android:mimeType="*/*" />
             </intent-filter>
         </activity>
+        <!-- Reads Switch playtime from the Nintendo Store app's Past week screen; only that app (res/xml/nintendo_reader.xml) -->
+        <service
+            android:name=".NintendoReader"
+            android:exported="false"
+            android:label="Dotplay: Switch playtime"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.accessibilityservice"
+                android:resource="@xml/nintendo_reader" />
+        </service>
     </application>
 </manifest>

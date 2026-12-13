@@ -93,6 +93,11 @@ data class PlayItem(
     val lastPlayed: Long? = null,   // epoch millis
     /** stretches cut at [UsageTracker.MAX_STRETCH_MS] (shown in the companion, not sent): "4 Dec: 10h 45m on screen" */
     val capped: List<String> = emptyList(),
+    /** [totalMinutes] is "at least", without dates (Nintendo's "80 hours or more") */
+    val totalIsFloor: Boolean = false,
+    /** with [totalIsFloor]: first day played (yyyy-MM-dd) and how many days, so Dotplay can spread the estimate */
+    val firstPlayed: String? = null,
+    val daysPlayed: Int = 0,
 ) {
     fun toJson(): JSONObject = JSONObject().apply {
         put("title", title)
@@ -103,8 +108,17 @@ data class PlayItem(
             days.forEach { (d, m) -> put(JSONObject().put("day", d).put("minutes", m)) }
         })
         totalMinutes?.let { put("totalMinutes", it) }
+        if (totalIsFloor) put("totalIsFloor", true)
+        firstPlayed?.let { put("firstPlayed", it) }
+        if (daysPlayed > 0) put("daysPlayed", daysPlayed)
         lastPlayed?.let { put("lastPlayed", isoUtc(it)) }
     }
+}
+
+/** Only the last 7 days (today included), and only if something was played in them: for "This week". */
+fun List<PlayItem>.thisWeek(): List<PlayItem> {
+    val from = dayKey(System.currentTimeMillis() - 6L * 86400_000)
+    return mapNotNull { i -> i.copy(days = i.days.filterKeys { it >= from }).takeIf { it.days.values.sum() > 0 } }
 }
 
 fun dayKey(millis: Long): String =

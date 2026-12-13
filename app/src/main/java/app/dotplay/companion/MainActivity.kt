@@ -80,6 +80,9 @@ class MainActivity : Activity() {
         show(if (prefs.setupDone && prefs.configured) Screen.HOME else if (prefs.configured) Screen.USAGE else Screen.WELCOME)
         SyncWorker.schedule(this)
         handleShare(intent)
+        // not when Android rebuilds the screen or it is reopened from recent apps: that replays the intent it was
+        // first opened with, and would start an update nobody asked for
+        if (savedInstanceState == null && intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0) handleSwitch(intent)
     }
 
     private var bars = intArrayOf(0, 0, 0, 0)   // left, top, right, bottom system bars
@@ -107,12 +110,15 @@ class MainActivity : Activity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        setIntent(intent)
         handleShare(intent)
+        handleSwitch(intent)
     }
 
     override fun onResume() {
         super.onResume()
         show(screen)   // re-check ✓ marks after returning from Android settings or the folder picker
+        pendingSay?.let { say(it); pendingSay = null }
         showDashboard()
         if (prefs.configured && prefs.setupDone && System.currentTimeMillis() - prefs.lastSyncAt > 15 * 60_000L) SyncWorker.runNow(this)
     }
@@ -270,7 +276,7 @@ class MainActivity : Activity() {
 
         // this week: bubbles, and the round buttons beside them (under them on a phone)
         val week = ui.card(root)
-        week.addView(ui.label("This week on this device"))
+        week.addView(ui.label("This week"))
         val body = LinearLayout(this).apply {
             orientation = if (wasWide) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
             gravity = android.view.Gravity.CENTER_VERTICAL
@@ -281,7 +287,7 @@ class MainActivity : Activity() {
             if (wasWide) LinearLayout.LayoutParams(0, -2, 1f) else LinearLayout.LayoutParams(-1, -2))
         bubbles.addView(ui.text("Looking…", 14f, Ui.DIM))
         io.execute {
-            val items = runCatching { SyncWorker.collectAll(this, prefs) }.getOrDefault(emptyList())
+            val items = runCatching { SyncWorker.collectAll(this, prefs) }.getOrDefault(emptyList()).thisWeek()
                 .sortedByDescending { it.days.values.sum() }
             val covers = prefs.covers
             runOnUiThread {
@@ -346,6 +352,75 @@ class MainActivity : Activity() {
         games.addView(mappingList)
         refreshMappings()
         games.addView(ui.button("Add an app as a game", ghost = true) { pickAppForMapping() })
+        if (NintendoReader.installed(this) || NintendoReader.switchedOn(this)) nintendo(games)
+    }
+
+    /** Switch playtime from the Nintendo Store app: turn the reader on, update in one tap, and see what was read. */
+    private fun nintendo(c: LinearLayout) {
+        c.addView(ui.label("Nintendo Switch").apply { setPadding(0, ui.dp(14), 0, ui.dp(2)) })
+        if (!NintendoReader.enabled(this) && NintendoReader.switchedOn(this)) {
+            // on in Settings, but Android didn't start it again (happens after an update)
+            c.addView(ui.text("Switch reading is on, but Android stopped it, which can happen after an update. Turn \"Dotplay: Switch playtime\" off and on again.", 14f, Ui.DIM))
+            c.addView(ui.button("Open accessibility settings", ghost = true) {
+                runCatching { startActivity(Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
+            })
+            return
+        }
+        if (!NintendoReader.enabled(this)) {
+            c.addView(ui.text("Reads your Switch playtime from the Nintendo Store app: per day for the past week, and each game's total for older play.", 14f, Ui.DIM))
+            c.addView(ui.button("Turn on Switch reading", ghost = true) {
+                AlertDialog.Builder(this, R.style.Dotplay_Dialog)
+                    .setTitle("Read Switch playtime?")
+                    .setMessage("Android's accessibility settings open next. Choose \"Dotplay: Switch playtime\" and turn it on.\n\n" +
+                        "It only works in the Nintendo Store app. It reads Play activity, and taps through it only after you tap Update here. " +
+                        "It never types and reads nothing in other apps. Android's warning about full control is the standard text for this kind of setting.\n\n" +
+                        "Says the setting is restricted? Open App info for Dotplay Companion, ⋮ (top right) → Allow restricted settings, and try again.")
+                    .setPositiveButton("Open settings") { _, _ ->
+                        runCatching { startActivity(Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
+                    }
+                    .setNegativeButton("Not now", null)
+                    .show()
+            })
+            return
+        }
+        val read = NintendoWeek.lastRead(this)
+        val totals = NintendoWeek.totalsCount(this)
+        c.addView(ui.check(true, "Switch reading on"))
+        c.addView(ui.text(
+            (if (read == 0L) "Nothing read yet." else "Last read ${android.text.format.DateUtils.getRelativeTimeSpanString(read)}.") +
+                " Update opens the Nintendo app and goes through Play activity by itself, then comes back here.", 14f, Ui.DIM))
+        // the first time: everything (every game's total, for older play); after that the past week is enough
+        val first = totals == 0
+        c.addView(ui.button(if (first) "Update everything (first time)" else "Update past week", accent = true) { updateSwitch(everything = first) })
+        c.addView(ui.link(if (first) "Only the past week" else "Update everything again (all game totals)") { updateSwitch(everything = !first) })
+        c.addView(ui.button(if (NintendoWeek.demos(this)) "Demos: counted" else "Demos: skipped", ghost = true) {
+            val on = !NintendoWeek.demos(this)
+            NintendoWeek.setDemos(this, on)
+            SyncWorker.runNow(this)
+            show(Screen.HOME)
+            say(if (on) "Demos count too from now on." else "Demos are skipped: not read, and not sent to Dotplay.")
+        })
+        c.addView(ui.button(if (NintendoReminder.on(this)) "Weekly reminder: on" else "Remind me every week", ghost = true) {
+            val on = !NintendoReminder.on(this)
+            if (on && Build.VERSION.SDK_INT >= 33 && checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 8)
+            }
+            NintendoReminder.set(this, on)
+            show(Screen.HOME)
+            say(if (on) "You'll get a reminder when the past week wasn't read for 6 days." else "Weekly reminder off.")
+        })
+        // what was read, to check against the Nintendo app: past 7 days · lifetime
+        NintendoWeek.overview(this).take(12).forEach { (title, week, total) ->
+            val r = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, ui.dp(6), 0, 0) }
+            r.addView(ui.text(title, 14f), LinearLayout.LayoutParams(0, -2, 1f))
+            r.addView(ui.text(listOfNotNull(
+                week.takeIf { it > 0 }?.let { "${NintendoWeek.hm(it)} this week" },
+                total?.let { "${NintendoWeek.hm(it)}+ total" }).joinToString(" · ").ifEmpty { "not this week" }, 13f, Ui.DIM))
+            c.addView(r)
+        }
+        c.addView(ui.button("Open the Nintendo app", ghost = true) {
+            packageManager.getLaunchIntentForPackage(NintendoReader.NINTENDO_PKG)?.let { startActivity(it) }
+        })
     }
 
     /** A panel in the row under this week: equal height side by side, or one under the other. */
@@ -423,7 +498,7 @@ class MainActivity : Activity() {
         // during setup the second screen keeps you company with the steps, instead of staying on another app
         if (!prefs.setupDone) { dashboard?.renderSetup(screen.ordinal); return }
         io.execute {
-            val items = runCatching { SyncWorker.collectAll(this, prefs) }.getOrDefault(emptyList())
+            val items = runCatching { SyncWorker.collectAll(this, prefs) }.getOrDefault(emptyList()).thisWeek()
             runOnUiThread { dashboard?.render(items, prefs.lastSync, prefs.covers) }
         }
     }
@@ -622,6 +697,45 @@ class MainActivity : Activity() {
                 runOnUiThread { say("Upload failed: ${e.message}") }
             }
         }
+    }
+
+    private fun updateSwitch(everything: Boolean) {
+        if (!NintendoReader.enabled(this)) {
+            say(if (NintendoReader.switchedOn(this)) "Android stopped Switch reading: turn it off and on again (Nintendo Switch, below)."
+                else "Turn on Switch reading first (Nintendo Switch, below).")
+            return
+        }
+        if (!Autopilot.start(this, everything)) say("The Nintendo Store app isn't installed.")
+    }
+
+    private var pendingSay: String? = null
+
+    /** The reminder was tapped, or the reader came back with what it read. */
+    private fun handleSwitch(intent: Intent?) {
+        // the reminder: only the past week ("all" is for testing everything from adb)
+        // testing from adb, debug builds only: the last read 8 days ago, reminder on, and its daily check run now
+        if (intent?.getBooleanExtra("remindTest", false) == true && applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0) {
+            intent.removeExtra("remindTest")
+            getSharedPreferences("nintendo", MODE_PRIVATE).edit().putLong("lastRead", System.currentTimeMillis() - 8 * 86400_000L).commit()
+            NintendoReminder.set(this, true)
+            androidx.work.WorkManager.getInstance(this).enqueue(androidx.work.OneTimeWorkRequestBuilder<NintendoReminder>().build())
+            return
+        }
+        if (intent?.action == ACTION_UPDATE_SWITCH) {
+            intent.action = null
+            // testing from adb, debug builds only: start from nothing read
+            if (intent.getBooleanExtra("reset", false) && applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0) {
+                getSharedPreferences("nintendo", MODE_PRIVATE).edit().clear().commit()
+            }
+            updateSwitch(everything = intent.getBooleanExtra("all", false))
+        }
+        // shown by onResume, after the screen is rebuilt
+        intent?.getStringExtra(EXTRA_SAY)?.let { msg -> intent.removeExtra(EXTRA_SAY); screen = Screen.HOME; pendingSay = msg }
+    }
+
+    companion object {
+        const val ACTION_UPDATE_SWITCH = "app.dotplay.companion.UPDATE_SWITCH"
+        const val EXTRA_SAY = "say"
     }
 
     private fun say(s: String) {

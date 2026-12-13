@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="nintendo_reader_description">Reads your Switch playtime in the Nintendo Store app (Play activity) and sends it to your Dotplay profile. It only works in the Nintendo Store app. It reads while you look at Play activity, and taps through it only after you tap Update in Dotplay Companion. It never types and reads nothing in other apps.</string>
+</resources>

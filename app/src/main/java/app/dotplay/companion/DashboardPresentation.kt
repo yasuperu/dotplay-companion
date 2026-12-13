@@ -54,7 +54,7 @@ class DashboardPresentation(ctx: Context, display: Display) : Presentation(ctx, 
         root.removeAllViews()
         root.gravity = android.view.Gravity.START
         val total = items.sumOf { it.days.values.sum() }
-        root.addView(ui.label("● This week on this device", Ui.ACCENT))
+        root.addView(ui.label("● This week", Ui.ACCENT))
 
         val head = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
         head.addView(ui.number(fmt(total), 54f, Ui.ACCENT))
